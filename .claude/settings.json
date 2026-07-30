@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "Edit",
+      "MultiEdit",
+      "Write",
+      "Grep",
+      "Glob",
+      "NotebookEdit",
+      "Read(*)",
+      "Edit(*)",
+      "Bash(*)",
+      "Bash(gh pr:*)",
+      "Bash(git branch:*)",
+      "Bash(pnpm eslint:*)",
+      "mcp__context7__resolve-library-id",
+      "mcp__context7__query-docs",
+      "mcp__*"
+    ]
+  },
+  "enabledMcpjsonServers": [
+    "context7",
+    "app"
+  ]
+}

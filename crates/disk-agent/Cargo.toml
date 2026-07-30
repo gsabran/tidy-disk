@@ -1,0 +1,13 @@
+[package]
+name = "disk-agent"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+disk-scanner = { path = "../disk-scanner" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[bin]]
+name = "disk-agent"
+path = "src/main.rs"

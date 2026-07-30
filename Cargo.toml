@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/disk-scanner", "crates/disk-agent", "src-tauri"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+# Fast enough scans even in dev builds
+[profile.dev.package.disk-scanner]
+opt-level = 3

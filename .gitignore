@@ -1,0 +1,10 @@
+node_modules
+dist
+target
+.DS_Store
+*.local
+
+# Cross-compiled remote agents: build artifacts of scripts/build-agents.sh
+# (the directory itself must exist for the Tauri bundler).
+src-tauri/resources/agent/*
+!src-tauri/resources/agent/.gitkeep

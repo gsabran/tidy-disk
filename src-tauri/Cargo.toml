@@ -1,0 +1,20 @@
+[package]
+name = "disk-usage-explorer"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+disk-scanner = { path = "../crates/disk-scanner" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.33"
+trash = "5"
+
+[lib]
+name = "disk_usage_explorer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]

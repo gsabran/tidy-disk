@@ -1,0 +1,15 @@
+[package]
+name = "disk-scanner"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rayon = "1.10"
+dashmap = "6"
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
