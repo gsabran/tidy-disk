@@ -52,13 +52,20 @@ The updater refuses any download not signed by this key, so keep the private key
 
 ```sh
 pnpm install
-pnpm tauri signer generate -w ~/.tauri/disk-usage-explorer.key
+pnpm tauri signer generate -w ~/.tauri/tidy-disk-updater.key
 ```
 
-Choose a password when prompted. Then:
+Choose a strong password when prompted and save it in your login keychain:
 
-1. Open `src-tauri/tauri.conf.json` and replace the value of `plugins.updater.pubkey` (currently `REPLACE_ME_WITH_UPDATER_PUBLIC_KEY …`) with the contents of `~/.tauri/disk-usage-explorer.key.pub`. Commit and push that change. The release workflow stops early while the placeholder is still there.
-2. The contents of `~/.tauri/disk-usage-explorer.key` become `TAURI_SIGNING_PRIVATE_KEY`, and the password becomes `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+```sh
+security add-generic-password -s tidy-disk-updater -a signing -w   # prompts for the password
+security find-generic-password -s tidy-disk-updater -a signing -w   # prints it when you need it
+```
+
+Then:
+
+1. Open `src-tauri/tauri.conf.json` and replace the value of `plugins.updater.pubkey` (currently `REPLACE_ME_WITH_UPDATER_PUBLIC_KEY …`) with the contents of `~/.tauri/tidy-disk-updater.key.pub`. Commit and push that change. The release workflow stops early while the placeholder is still there.
+2. The contents of `~/.tauri/tidy-disk-updater.key` become `TAURI_SIGNING_PRIVATE_KEY`, and the password becomes `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ### 4. Token for the releases repository
 
@@ -84,7 +91,7 @@ gh secret set APPLE_SIGNING_IDENTITY --repo $R --body "Developer ID Application:
 gh secret set APPLE_API_KEY --repo $R --body "<Key ID>"
 gh secret set APPLE_API_ISSUER --repo $R --body "<Issuer ID>"
 gh secret set APPLE_API_PRIVATE_KEY --repo $R < AuthKey_<KEYID>.p8
-gh secret set TAURI_SIGNING_PRIVATE_KEY --repo $R < ~/.tauri/disk-usage-explorer.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY --repo $R < ~/.tauri/tidy-disk-updater.key
 gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo $R
 gh secret set RELEASES_REPO_TOKEN --repo $R
 ```
@@ -100,8 +107,8 @@ gh secret set RELEASES_REPO_TOKEN --repo $R
 | `APPLE_API_ISSUER` | yes* | App Store Connect Issuer ID (step 2) |
 | `APPLE_API_PRIVATE_KEY` | yes* | Text of `AuthKey_<KEYID>.p8` (step 2) |
 | `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | * | Fallback to the three above (step 2) |
-| `TAURI_SIGNING_PRIVATE_KEY` | yes | `~/.tauri/disk-usage-explorer.key` (step 3) |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | yes | Password chosen in step 3 |
+| `TAURI_SIGNING_PRIVATE_KEY` | yes | `~/.tauri/tidy-disk-updater.key` (step 3) |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | yes | Password chosen in step 3, kept in the login keychain (service `tidy-disk-updater`) |
 | `RELEASES_REPO_TOKEN` | yes | Fine-grained PAT (step 4) |
 
 \* Either the API key trio or the Apple ID trio.
