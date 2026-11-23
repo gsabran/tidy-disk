@@ -38,7 +38,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_ME_WITH_UPDATER_PUBLIC_KEY (see docs/RELEASING.md, step 3)",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVFRjU2NzczNDBFQUZERTIKUldUaS9lcEFjMmYxN3JYbUVtTkROTnhWZXpVMDY2TWFkd010dWhxU05Rbk4zWE4rUGxsamxUamMK",
       "endpoints": [
         "https://github.com/gsabran/tidy-disk-releases/releases/latest/download/latest.json"
       ]
