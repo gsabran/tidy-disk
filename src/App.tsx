@@ -19,6 +19,7 @@ import {
   Settings,
 } from "./settings";
 import type { ScanDone, ScanProgress } from "./types";
+import { checkForUpdates } from "./updater";
 
 type Screen =
   | { kind: "picker" }
@@ -88,6 +89,14 @@ export default function App() {
     const unlisten = listen("menu:settings", () => setShowSettings(true));
     return () => {
       window.removeEventListener("keydown", onKey);
+      unlisten.then((un) => un());
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) checkForUpdates({ manual: false });
+    const unlisten = listen("menu:check-updates", () => checkForUpdates({ manual: true }));
+    return () => {
       unlisten.then((un) => un());
     };
   }, []);

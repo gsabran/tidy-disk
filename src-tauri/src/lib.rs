@@ -964,14 +964,19 @@ fn open_in_terminal(node_id: NodeId, state: State<'_, AppState>) -> Result<(), S
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
         .menu(|app| {
             use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
             let settings_item = MenuItemBuilder::with_id("settings", "Settings…")
                 .accelerator("CmdOrCtrl+,")
                 .build(app)?;
+            let updates_item =
+                MenuItemBuilder::with_id("check-updates", "Check for Updates…").build(app)?;
             let app_menu = SubmenuBuilder::new(app, "Disk Usage Explorer")
                 .about(None)
+                .item(&updates_item)
                 .separator()
                 .item(&settings_item)
                 .separator()
@@ -1003,8 +1008,14 @@ pub fn run() {
                 .build()
         })
         .on_menu_event(|app, event| {
-            if event.id().as_ref() == "settings" {
-                let _ = app.emit("menu:settings", ());
+            match event.id().as_ref() {
+                "settings" => {
+                    let _ = app.emit("menu:settings", ());
+                }
+                "check-updates" => {
+                    let _ = app.emit("menu:check-updates", ());
+                }
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![

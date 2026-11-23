@@ -30,6 +30,18 @@
     "active": true,
     "targets": "all",
     "icon": ["icons/icon.icns", "icons/icon.png"],
-    "resources": ["resources/agent"]
+    "resources": ["resources/agent"],
+    "createUpdaterArtifacts": true,
+    "macOS": {
+      "hardenedRuntime": true
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "REPLACE_ME_WITH_UPDATER_PUBLIC_KEY (see docs/RELEASING.md, step 3)",
+      "endpoints": [
+        "https://github.com/gsabran/tidy-disk-releases/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

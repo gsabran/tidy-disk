@@ -34,8 +34,12 @@ pnpm tauri dev
 ## Build
 
 ```sh
-pnpm tauri build
+pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
 ```
+
+Updater artifacts need the release signing key, so local builds turn them off.
+Signed, notarized releases are built by CI from a version tag; see
+[docs/RELEASING.md](docs/RELEASING.md).
 
 ## Tests / bench
 
