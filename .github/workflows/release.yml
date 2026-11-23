@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    # TEMPORARY dry run before merging PR #1: branch pushes never publish.
+    branches: [release-pipeline]
   workflow_dispatch:
     inputs:
       publish:
