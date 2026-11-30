@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Keys merged into the generated Contents/Info.plist by the Tauri CLI, which
+  picks up an Info.plist sitting next to tauri.conf.json automatically.
+
+  These are the TCC purpose strings macOS shows when the app first touches a
+  protected location. Without them the permission alerts still appear, but with
+  a generic system message — which reads badly for an app whose whole job is to
+  walk the filesystem. Full Disk Access (System Settings -> Privacy & Security)
+  grants everything at once and skips these prompts entirely; they only matter
+  before it is granted.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Disk Usage Explorer measures your Desktop so it can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Disk Usage Explorer measures your Documents folder so it can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Disk Usage Explorer measures your Downloads folder so it can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Disk Usage Explorer scans external and removable disks you pick so it can show what is using space on them. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Disk Usage Explorer scans network volumes you pick so it can show what is using space on them. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Disk Usage Explorer measures files synced by cloud storage providers such as iCloud Drive so they can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+</dict>
+</plist>
