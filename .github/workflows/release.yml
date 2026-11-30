@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish to gsabran/tidy-disk-releases (off = build, sign and notarize only)"
+        description: "Publish a GitHub Release here (off = build, sign and notarize only)"
         type: boolean
         default: false
 
@@ -26,12 +26,14 @@ permissions:
   contents: read
 
 env:
-  RELEASES_REPO: gsabran/tidy-disk-releases
   APP_NAME: Disk Usage Explorer
   ASSET_PREFIX: Disk-Usage-Explorer
 
 jobs:
   release:
+    # Releases are published here, so the built-in token is enough.
+    permissions:
+      contents: write
     # `pnpm release` pushes the release commit and its tag in one atomic push,
     # so both a branch and a tag event fire for the same commit. The tag run
     # is the real release — skip the dry run that would rebuild it in
@@ -211,7 +213,7 @@ jobs:
           NOTES: ${{ steps.version.outputs.notes }}
         run: |
           tarball="${ASSET_PREFIX}_${VERSION}_universal.app.tar.gz"
-          url="https://github.com/$RELEASES_REPO/releases/download/$TAG/$tarball"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$tarball"
           jq -n \
             --arg version "$VERSION" \
             --arg notes "$NOTES" \
@@ -232,18 +234,22 @@ jobs:
 
       # Upload to a draft first and publish last, so .../releases/latest only
       # moves once every asset (latest.json included) is in place.
-      - name: Publish to ${{ env.RELEASES_REPO }}
+      - name: Publish the GitHub Release
         if: github.ref_type == 'tag' || inputs.publish
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           NOTES: ${{ steps.version.outputs.notes }}
         run: |
-          gh release create "$TAG" --repo "$RELEASES_REPO" --draft \
+          # --target is ignored when the tag already exists (the tag-push
+          # case) and pins the tag to the commit just built when it doesn't
+          # (publishing from a manual dispatch).
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
+            --target "$GITHUB_SHA" \
             --title "$APP_NAME $VERSION" --notes "$NOTES" \
             "$ASSETS_DIR"/*.dmg "$ASSETS_DIR"/*.app.tar.gz "$ASSETS_DIR"/*.app.tar.gz.sig "$ASSETS_DIR/latest.json"
-          gh release edit "$TAG" --repo "$RELEASES_REPO" --draft=false --latest
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
 
       - name: Clean up signing material
         if: always()
