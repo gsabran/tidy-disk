@@ -1,6 +1,10 @@
 # Releasing Disk Usage Explorer
 
-Pushing a `v*` tag runs [`.github/workflows/release.yml`](../.github/workflows/release.yml) on a macOS runner. It builds a universal (Apple silicon + Intel) app, signs it with your Developer ID, notarizes and staples the app and the DMG, signs the updater bundle, and publishes everything as a GitHub Release on [gsabran/tidy-disk-releases](https://github.com/gsabran/tidy-disk-releases). Installed copies check `https://github.com/gsabran/tidy-disk-releases/releases/latest/download/latest.json` on launch (and from **Disk Usage Explorer → Check for Updates…**), so users never need access to this repository.
+Pushing a `v*` tag runs [`.github/workflows/release.yml`](../.github/workflows/release.yml) on a macOS runner. It builds a universal (Apple silicon + Intel) app, signs it with your Developer ID, notarizes and staples the app and the DMG, signs the updater bundle, and publishes everything as a [GitHub Release on this repository](https://github.com/gsabran/tidy-disk/releases). Installed copies check `https://github.com/gsabran/tidy-disk/releases/latest/download/latest.json` on launch (and from **Disk Usage Explorer → Check for Updates…**).
+
+The repository must stay **public**: the updater and the DMG download are both anonymous, and a private repository's release assets need a token.
+
+Every merge to `main` runs the same workflow without the publish step, so signing and notarization break in a pull request rather than halfway through a release.
 
 Each release publishes four assets:
 
@@ -67,19 +71,7 @@ Then:
 1. Open `src-tauri/tauri.conf.json` and replace the value of `plugins.updater.pubkey` (currently `REPLACE_ME_WITH_UPDATER_PUBLIC_KEY …`) with the contents of `~/.tauri/tidy-disk-updater.key.pub`. Commit and push that change. The release workflow stops early while the placeholder is still there.
 2. The contents of `~/.tauri/tidy-disk-updater.key` become `TAURI_SIGNING_PRIVATE_KEY`, and the password becomes `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
-### 4. Token for the releases repository
-
-The workflow runs in `gsabran/tidy-disk` but publishes to `gsabran/tidy-disk-releases`, which the built-in `GITHUB_TOKEN` can't write to.
-
-1. Go to <https://github.com/settings/personal-access-tokens/new> (fine-grained token).
-2. Name it `tidy-disk releases`, resource owner **gsabran**, pick an expiration (put a reminder in your calendar to rotate it).
-3. **Repository access → Only select repositories → gsabran/tidy-disk-releases**.
-4. **Repository permissions → Contents → Read and write** (Metadata read-only is added automatically).
-5. Generate and copy it: this is `RELEASES_REPO_TOKEN`.
-
-`gsabran/tidy-disk-releases` must stay public (the updater downloads anonymously) and must have at least one commit (it does).
-
-### 5. Add the secrets
+### 4. Add the secrets
 
 Add each one under **gsabran/tidy-disk → Settings → Secrets and variables → Actions → New repository secret**, or with the GitHub CLI:
 
@@ -93,8 +85,10 @@ gh secret set APPLE_API_ISSUER --repo $R --body "<Issuer ID>"
 gh secret set APPLE_API_PRIVATE_KEY --repo $R < AuthKey_<KEYID>.p8
 gh secret set TAURI_SIGNING_PRIVATE_KEY --repo $R < ~/.tauri/tidy-disk-updater.key
 gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo $R
-gh secret set RELEASES_REPO_TOKEN --repo $R
 ```
+
+No token is needed for publishing: the release lands in this repository, so the
+job's built-in `GITHUB_TOKEN` with `contents: write` covers it.
 
 (`gh secret set` without `--body` or stdin prompts for the value, so passwords stay out of your shell history.)
 
@@ -109,11 +103,10 @@ gh secret set RELEASES_REPO_TOKEN --repo $R
 | `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | * | Fallback to the three above (step 2) |
 | `TAURI_SIGNING_PRIVATE_KEY` | yes | `~/.tauri/tidy-disk-updater.key` (step 3) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | yes | Password chosen in step 3, kept in the login keychain (service `tidy-disk-updater`) |
-| `RELEASES_REPO_TOKEN` | yes | Fine-grained PAT (step 4) |
 
 \* Either the API key trio or the Apple ID trio.
 
-### 6. Dry run (recommended)
+### 5. Dry run (recommended)
 
 **Actions → Release → Run workflow** on `main` with **Publish** unchecked builds, signs, notarizes and verifies the current version without publishing anything. Download the `release-v<version>` artifact from the run to inspect the DMG.
 
@@ -133,11 +126,11 @@ The version already in the files is `0.1.0`, so for the very first release you c
 git tag -a v0.1.0 -m "First release" && git push origin v0.1.0
 ```
 
-The workflow refuses to run if the tag doesn't match the version in the files. It takes roughly 20–40 minutes, most of it compiling twice for the universal binary and waiting on Apple's notary service. The release appears on gsabran/tidy-disk-releases only after every asset is uploaded.
+The workflow refuses to run if the tag doesn't match the version in the files. It takes roughly 20–40 minutes, most of it compiling twice for the universal binary and waiting on Apple's notary service. The release appears on this repository's Releases page only after every asset is uploaded.
 
 ## Verifying a release
 
-Download the DMG from <https://github.com/gsabran/tidy-disk-releases/releases/latest> with a browser (so it gets quarantined like a user's download), open it, and drag the app to Applications. Then:
+Download the DMG from <https://github.com/gsabran/tidy-disk/releases/latest> with a browser (so it gets quarantined like a user's download), open it, and drag the app to Applications. Then:
 
 ```sh
 APP="/Applications/Disk Usage Explorer.app"
@@ -151,7 +144,7 @@ DMG=~/Downloads/Disk-Usage-Explorer_*_universal.dmg
 spctl -a -t open --context context:primary-signature -vv $DMG   # accepted, source=Notarized Developer ID
 xcrun stapler validate $DMG
 
-curl -sL https://github.com/gsabran/tidy-disk-releases/releases/latest/download/latest.json | jq .
+curl -sL https://github.com/gsabran/tidy-disk/releases/latest/download/latest.json | jq .
 ```
 
 The release workflow runs the same `codesign`, `spctl` and `stapler` checks before publishing, so a failure there stops the release.
@@ -162,5 +155,6 @@ The release workflow runs the same `codesign`, `spctl` and `stapler` checks befo
 
 - **Notarization rejected:** the log names the offending file. Fetch it with `xcrun notarytool log <submission-id> --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <ISSUER>`. Unsigned Mach-O files under `Contents/Resources` are the usual cause: the bundler doesn't sign `bundle.resources`, which is why the workflow signs the macOS remote agents itself.
 - **Updater says the signature is invalid:** the `pubkey` in `tauri.conf.json` doesn't match `TAURI_SIGNING_PRIVATE_KEY`.
-- **Publish step gets 403/404:** `RELEASES_REPO_TOKEN` expired or lacks Contents: write on gsabran/tidy-disk-releases.
+- **Publish step gets 403:** the `permissions: contents: write` block on the `release` job is what grants it, so check that first. Otherwise look for a tag ruleset or tag protection rule blocking the tag, or an organization policy capping workflow token permissions.
+- **Publish step says the release already exists:** re-running a tag's workflow finds the release from the first attempt. Delete it (`gh release delete v0.2.0`) and re-run, or tag a patch version.
 - **Local builds:** `pnpm tauri build` needs the updater private key because `createUpdaterArtifacts` is on. Use `pnpm app`, or pass `--config '{"bundle":{"createUpdaterArtifacts":false}}'`.

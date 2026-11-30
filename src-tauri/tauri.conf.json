@@ -40,7 +40,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVFRjU2NzczNDBFQUZERTIKUldUaS9lcEFjMmYxN3JYbUVtTkROTnhWZXpVMDY2TWFkd010dWhxU05Rbk4zWE4rUGxsamxUamMK",
       "endpoints": [
-        "https://github.com/gsabran/tidy-disk-releases/releases/latest/download/latest.json"
+        "https://github.com/gsabran/tidy-disk/releases/latest/download/latest.json"
       ]
     }
   }
