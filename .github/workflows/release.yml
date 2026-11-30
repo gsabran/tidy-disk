@@ -1,7 +1,12 @@
 name: Release
 
+# A merge to main runs everything a tag does except the publish, so the
+# universal build, signing and notarization are proven continuously rather
+# than first breaking on a release tag. Only tags and an explicit dispatch
+# ever publish.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -11,8 +16,11 @@ on:
         default: false
 
 concurrency:
-  group: release
-  cancel-in-progress: false
+  # Post-merge dry runs are per-branch and superseded by the next merge.
+  # Anything that can publish shares one group, serializes, and is never
+  # cancelled part-way through a release.
+  group: release-${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
 
 permissions:
   contents: read
@@ -24,6 +32,11 @@ env:
 
 jobs:
   release:
+    # `pnpm release` pushes the release commit and its tag in one atomic push,
+    # so both a branch and a tag event fire for the same commit. The tag run
+    # is the real release — skip the dry run that would rebuild it in
+    # parallel on a second macOS runner.
+    if: ${{ github.ref_type == 'tag' || !startsWith(github.event.head_commit.message, 'Release v') }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
