@@ -1,0 +1,241 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish to gsabran/tidy-disk-releases (off = build, sign and notarize only)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RELEASES_REPO: gsabran/tidy-disk-releases
+  APP_NAME: Disk Usage Explorer
+  ASSET_PREFIX: Disk-Usage-Explorer
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check version and updater key
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            version=$(node scripts/release.mjs check "$REF_NAME")
+            git fetch --force origin "refs/tags/$REF_NAME:refs/tags/$REF_NAME"
+            notes=$(git tag -l --format='%(contents)' "$REF_NAME")
+          else
+            version=$(node scripts/release.mjs check)
+            notes="Disk Usage Explorer $version"
+          fi
+          pubkey=$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)
+          if [[ "$pubkey" == REPLACE_ME* ]]; then
+            echo "::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is still the placeholder (docs/RELEASING.md, step 3)"
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "notes<<RELEASE_NOTES_EOF"
+            echo "$notes"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install dependencies
+        run: |
+          pnpm install --frozen-lockfile --allow-build=esbuild
+          brew install mingw-w64
+
+      - name: Import signing certificate into a temporary keychain
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          keychain_password=$(openssl rand -hex 24)
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$APPLE_SIGNING_IDENTITY"
+          if [ -z "$identity" ]; then
+            identity=$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
+          fi
+          if [ -z "$identity" ]; then
+            echo "::error::No Developer ID Application identity found in APPLE_CERTIFICATE"
+            exit 1
+          fi
+          {
+            echo "APPLE_SIGNING_IDENTITY=$identity"
+            echo "RELEASE_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure notarization credentials
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_PRIVATE_KEY" ]; then
+            mkdir -p "$RUNNER_TEMP/private_keys"
+            key_path="$RUNNER_TEMP/private_keys/AuthKey_$APPLE_API_KEY.p8"
+            printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$key_path"
+            {
+              echo "APPLE_API_KEY=$APPLE_API_KEY"
+              echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+              echo "APPLE_API_KEY_PATH=$key_path"
+            } >> "$GITHUB_ENV"
+            echo "Notarizing with the App Store Connect API key"
+          elif [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            {
+              echo "APPLE_ID=$APPLE_ID"
+              echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+            } >> "$GITHUB_ENV"
+            echo "Notarizing with an Apple ID and app-specific password"
+          else
+            echo "::error::Set APPLE_API_KEY/APPLE_API_ISSUER/APPLE_API_PRIVATE_KEY or APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID"
+            exit 1
+          fi
+
+      # The bundler signs the app, frameworks and externalBin, but not files
+      # under bundle.resources, and notarization rejects unsigned Mach-O
+      # binaries anywhere in the bundle. So sign the macOS agents up front.
+      - name: Build and sign remote agents
+        run: |
+          ./scripts/build-agents.sh
+          for agent in src-tauri/resources/agent/disk-agent-*-macos; do
+            codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$agent"
+          done
+          ls -l src-tauri/resources/agent
+
+      - name: Build, sign and notarize the app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg
+
+      - name: Notarize the DMG and collect assets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bundle=target/universal-apple-darwin/release/bundle
+          app="$bundle/macos/$APP_NAME.app"
+          dmg=$(ls "$bundle"/dmg/*.dmg)
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
+          if [ -n "${APPLE_API_KEY:-}" ]; then
+            auth=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          else
+            auth=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          fi
+          xcrun notarytool submit "$dmg" "${auth[@]}" --wait
+          xcrun stapler staple "$dmg"
+
+          out="$RUNNER_TEMP/assets"
+          mkdir -p "$out"
+          cp "$dmg" "$out/${ASSET_PREFIX}_${VERSION}_universal.dmg"
+          cp "$bundle/macos/$APP_NAME.app.tar.gz" "$out/${ASSET_PREFIX}_${VERSION}_universal.app.tar.gz"
+          cp "$bundle/macos/$APP_NAME.app.tar.gz.sig" "$out/${ASSET_PREFIX}_${VERSION}_universal.app.tar.gz.sig"
+          {
+            echo "APP_PATH=$app"
+            echo "ASSETS_DIR=$out"
+          } >> "$GITHUB_ENV"
+
+      - name: Verify signatures and notarization
+        run: |
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          for agent in "$APP_PATH"/Contents/Resources/resources/agent/disk-agent-*-macos; do
+            codesign --verify --strict --verbose=2 "$agent"
+            codesign --display --verbose=2 "$agent" 2>&1 | grep -q 'flags=.*runtime' || { echo "::error::$agent lacks the hardened runtime"; exit 1; }
+          done
+          spctl --assess --type execute --verbose=2 "$APP_PATH"
+          xcrun stapler validate "$APP_PATH"
+          dmg=$(ls "$ASSETS_DIR"/*.dmg)
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          xcrun stapler validate "$dmg"
+          lipo -archs "$APP_PATH/Contents/MacOS/disk-usage-explorer"
+
+      - name: Write latest.json
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NOTES: ${{ steps.version.outputs.notes }}
+        run: |
+          tarball="${ASSET_PREFIX}_${VERSION}_universal.app.tar.gz"
+          url="https://github.com/$RELEASES_REPO/releases/download/$TAG/$tarball"
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "$NOTES" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "$url" \
+            --rawfile signature "$ASSETS_DIR/$tarball.sig" \
+            '{version: $version, notes: $notes, pub_date: $pub_date, platforms: {
+               "darwin-aarch64": {signature: $signature, url: $url},
+               "darwin-x86_64": {signature: $signature, url: $url}
+             }}' > "$ASSETS_DIR/latest.json"
+          cat "$ASSETS_DIR/latest.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.version.outputs.tag }}
+          path: ${{ env.ASSETS_DIR }}
+          if-no-files-found: error
+
+      # Upload to a draft first and publish last, so .../releases/latest only
+      # moves once every asset (latest.json included) is in place.
+      - name: Publish to ${{ env.RELEASES_REPO }}
+        if: github.ref_type == 'tag' || inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NOTES: ${{ steps.version.outputs.notes }}
+        run: |
+          gh release create "$TAG" --repo "$RELEASES_REPO" --draft \
+            --title "$APP_NAME $VERSION" --notes "$NOTES" \
+            "$ASSETS_DIR"/*.dmg "$ASSETS_DIR"/*.app.tar.gz "$ASSETS_DIR"/*.app.tar.gz.sig "$ASSETS_DIR/latest.json"
+          gh release edit "$TAG" --repo "$RELEASES_REPO" --draft=false --latest
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          if [ -n "${RELEASE_KEYCHAIN:-}" ]; then
+            security delete-keychain "$RELEASE_KEYCHAIN" || true
+          fi
+          rm -rf "$RUNNER_TEMP/private_keys" "$RUNNER_TEMP/certificate.p12"
