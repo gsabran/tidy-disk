@@ -299,6 +299,7 @@ export function VolumePicker({
             {hostForm === host && (
               <HostForm
                 initial={rh}
+                existing={remoteHosts.map((h) => h.host)}
                 onSave={(h) => {
                   setHostForm(null);
                   setRemote((cur) => {
@@ -358,6 +359,7 @@ export function VolumePicker({
       </div>
       {hostForm === "new" && (
         <HostForm
+          existing={remoteHosts.map((h) => h.host)}
           onSave={(h) => {
             setHostForm(null);
             onAddHost(h);

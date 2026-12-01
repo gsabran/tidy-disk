@@ -1,6 +1,7 @@
 mod assistant;
 mod mcp;
 mod remote;
+mod ssh_config;
 mod staging;
 #[cfg(target_os = "macos")]
 mod watcher;
@@ -757,6 +758,15 @@ fn ssh_dir() -> String {
         .unwrap_or_else(|_| "/".to_string())
 }
 
+/// Concrete host aliases from ~/.ssh/config, suggested in the add-host form.
+#[tauri::command]
+fn ssh_config_hosts() -> Vec<ssh_config::SshConfigHost> {
+    match std::env::var("HOME") {
+        Ok(home) => ssh_config::load(Path::new(&home)),
+        Err(_) => Vec::new(),
+    }
+}
+
 /// Auth for a host: caller-provided identity file + Keychain password.
 fn auth_for(host: &str, key_path: Option<String>) -> remote::SshAuth {
     remote::SshAuth {
@@ -1145,6 +1155,7 @@ pub fn run() {
             set_host_password,
             has_host_password,
             ssh_dir,
+            ssh_config_hosts,
             forget_scan,
             reveal_path,
             eject_volume,
