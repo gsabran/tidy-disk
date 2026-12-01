@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ChartMode } from "./sunburst/Sunburst";
 import type { Theme } from "./sunburst/layout";
+import type { AssistantProvider } from "./types";
 
 export type CloneDisplay = "normal" | "translucent" | "shrink";
 
@@ -14,6 +15,8 @@ export interface Settings {
   /** Saved SSH hosts shown in the picker. Passwords are NOT stored here —
    *  they live in the login Keychain, keyed by host. */
   remoteHosts: RemoteHost[];
+  /** Local agent used by the assistant chat (first installed by default). */
+  assistantProvider?: AssistantProvider;
 }
 
 export interface RemoteHost {

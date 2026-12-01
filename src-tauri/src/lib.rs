@@ -1,4 +1,7 @@
+mod assistant;
+mod mcp;
 mod remote;
+mod staging;
 #[cfg(target_os = "macos")]
 mod watcher;
 
@@ -23,6 +26,23 @@ struct AppState {
     remote: Mutex<Option<remote::Remote>>,
     #[cfg(target_os = "macos")]
     watcher: Mutex<Option<watcher::Watcher>>,
+    /// The in-app Trash, shared by the UI and the assistant.
+    staging: Mutex<staging::Staging>,
+    assistant: Mutex<assistant::Assistant>,
+    /// URL of the assistant's tool server, once started.
+    mcp_url: Mutex<Option<String>>,
+}
+
+/// Tell the UI the Trash changed.
+fn emit_staging<R: tauri::Runtime>(app: &AppHandle<R>, state: &AppState) {
+    let items = state.staging.lock().unwrap().items().to_vec();
+    let _ = app.emit("trash:changed", items);
+}
+
+/// Node ids are per-scan: a new or dropped scan empties the Trash.
+fn clear_staging(app: &AppHandle, state: &AppState) {
+    state.staging.lock().unwrap().clear();
+    emit_staging(app, state);
 }
 
 /// Route a request to the remote agent if a remote session is active.
@@ -214,6 +234,7 @@ fn start_scan(
     // Local scan replaces any remote session, in-flight scan, and watcher
     *state.remote.lock().unwrap() = None;
     stop_watcher(&state);
+    clear_staging(&app, &state);
     if let Some(prev) = state.scan_handle.lock().unwrap().take() {
         prev.cancel();
     }
@@ -357,9 +378,10 @@ fn ensure_local(state: &AppState, action: &str) -> Result<(), String> {
 
 /// Drop the kept scan result (frees the in-memory tree).
 #[tauri::command]
-fn forget_scan(state: State<'_, AppState>) {
+fn forget_scan(app: AppHandle, state: State<'_, AppState>) {
     *state.remote.lock().unwrap() = None;
     stop_watcher(&state);
+    clear_staging(&app, &state);
     if let Some(handle) = state.scan_handle.lock().unwrap().take() {
         handle.cancel();
     }
@@ -783,6 +805,7 @@ async fn remote_scan(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     stop_watcher(&state);
+    clear_staging(&app, &state);
     if let Some(prev) = state.scan_handle.lock().unwrap().take() {
         prev.cancel();
     }
@@ -814,77 +837,167 @@ fn remote_disconnect(state: State<'_, AppState>) {
     *state.remote.lock().unwrap() = None;
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct EmptyTrashResult {
     deleted: usize,
     /// Human-readable failures ("path: error").
     failed: Vec<String>,
+    /// Tree nodes that were removed (the UI climbs out of them).
+    deleted_ids: Vec<NodeId>,
 }
 
-/// Permanently delete the staged trash items — parallel across items and
-/// inside each directory tree — then detach them from the in-memory tree.
 #[tauri::command]
-async fn empty_trash(
-    node_ids: Vec<NodeId>,
+fn list_staged(state: State<'_, AppState>) -> Vec<staging::StagedItem> {
+    state.staging.lock().unwrap().items().to_vec()
+}
+
+/// Stage a node of the open scan in the Trash.
+#[tauri::command]
+fn stage_node(
+    node_id: NodeId,
+    name: String,
+    size: u64,
+    app: AppHandle,
     state: State<'_, AppState>,
-) -> Result<EmptyTrashResult, String> {
+) -> Result<(), String> {
+    if node_id == FileTree::ROOT {
+        return Err("The scan root can't be moved to the Trash".into());
+    }
+    let path = resolve_path(&state, node_id)?;
+    let added = state.staging.lock().unwrap().add(staging::StagedItem {
+        path: path.to_string_lossy().to_string(),
+        name,
+        size,
+        node_id: Some(node_id),
+        reason: None,
+    });
+    emit_staging(&app, &state);
+    added
+}
+
+#[tauri::command]
+fn unstage_path(path: String, app: AppHandle, state: State<'_, AppState>) {
+    state.staging.lock().unwrap().remove(&path);
+    emit_staging(&app, &state);
+}
+
+/// Permanently delete everything staged in the Trash — parallel across
+/// items and inside each directory tree — then detach the items from the
+/// in-memory tree. Items that fail stay staged.
+#[tauri::command]
+async fn empty_trash(app: AppHandle, state: State<'_, AppState>) -> Result<EmptyTrashResult, String> {
+    let items = state.staging.lock().unwrap().items().to_vec();
+    if items.is_empty() {
+        return Ok(EmptyTrashResult::default());
+    }
+
     // Remote session: the agent deletes on its own host and updates its tree.
-    if let Some(result) = remote_call(
-        &state,
-        serde_json::json!({"cmd":"delete","nodeIds":node_ids}),
-    ) {
+    let ids: Vec<NodeId> = items.iter().filter_map(|i| i.node_id).collect();
+    if let Some(result) = remote_call(&state, serde_json::json!({"cmd":"delete","nodeIds":ids})) {
         let v = result?;
+        let failed: Vec<String> = v["failed"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|e| e.as_str().unwrap_or("unknown error").to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let did_fail =
+            |i: &staging::StagedItem| failed.iter().any(|f| f.starts_with(&format!("{}: ", i.path)));
+        let deleted_ids = items
+            .iter()
+            .filter(|i| !did_fail(i))
+            .filter_map(|i| i.node_id)
+            .collect();
+        state.staging.lock().unwrap().retain(|i| did_fail(i));
+        emit_staging(&app, &state);
         return Ok(EmptyTrashResult {
             deleted: v["deleted"].as_u64().unwrap_or(0) as usize,
-            failed: v["failed"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .map(|e| e.as_str().unwrap_or("unknown error").to_string())
-                        .collect()
-                })
-                .unwrap_or_default(),
+            failed,
+            deleted_ids,
         });
     }
-    let paths: Vec<(NodeId, PathBuf)> = {
-        let guard = state.tree.lock().unwrap();
-        let tree = guard.as_ref().ok_or("Scan still in progress")?;
-        node_ids
-            .iter()
-            .filter(|&&id| id != FileTree::ROOT && (id as usize) < tree.len())
-            .map(|&id| (id, tree.path_of(id)))
-            .collect()
-    };
+    if state.tree.lock().unwrap().is_none() && !ids.is_empty() {
+        return Err("Scan still in progress".into());
+    }
 
-    let plain: Vec<PathBuf> = paths.iter().map(|(_, p)| p.clone()).collect();
+    let paths: Vec<PathBuf> = items.iter().map(|i| PathBuf::from(&i.path)).collect();
     let results = tauri::async_runtime::spawn_blocking(move || {
-        disk_scanner::parallel_delete_many(&plain)
+        disk_scanner::parallel_delete_many(&paths)
     })
     .await
     .map_err(|e| e.to_string())?;
 
-    let mut deleted = 0usize;
-    let mut failed = Vec::new();
+    let mut out = EmptyTrashResult::default();
+    let mut failed_paths = std::collections::HashSet::new();
     {
         let mut guard = state.tree.lock().unwrap();
-        let tree = guard.as_mut().ok_or("No scan loaded")?;
-        for ((id, path), result) in paths.iter().zip(results) {
+        for (item, result) in items.iter().zip(results) {
             match result {
                 Ok(()) => {
-                    tree.detach(*id);
-                    deleted += 1;
+                    out.deleted += 1;
+                    if let Some(tree) = guard.as_mut() {
+                        // Agent-staged paths may be in the tree without an id.
+                        let id = item
+                            .node_id
+                            .or_else(|| tree.node_by_path(Path::new(&item.path)));
+                        if let Some(id) = id.filter(|&id| id != FileTree::ROOT) {
+                            tree.detach(id);
+                            out.deleted_ids.push(id);
+                        }
+                    }
                 }
-                Err(e) => failed.push(format!("{}: {e}", path.to_string_lossy())),
+                Err(e) => {
+                    out.failed.push(format!("{}: {e}", item.path));
+                    failed_paths.insert(item.path.clone());
+                }
             }
         }
-        if deleted > 0 {
-            if let Some(clones) = state.clones.lock().unwrap().as_mut() {
-                clones.prune_unreachable(tree);
+        if let Some(tree) = guard.as_mut() {
+            if out.deleted > 0 {
+                if let Some(clones) = state.clones.lock().unwrap().as_mut() {
+                    clones.prune_unreachable(tree);
+                }
             }
         }
     }
-    Ok(EmptyTrashResult { deleted, failed })
+    state
+        .staging
+        .lock()
+        .unwrap()
+        .retain(|i| failed_paths.contains(&i.path));
+    emit_staging(&app, &state);
+    Ok(out)
+}
+
+#[tauri::command]
+fn assistant_providers() -> Vec<assistant::ProviderInfo> {
+    assistant::providers()
+}
+
+/// Send a chat message; returns the conversation's session id.
+#[tauri::command]
+async fn assistant_send(
+    provider: assistant::Provider,
+    text: String,
+    context: Option<assistant::UiContext>,
+    app: AppHandle,
+) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || assistant::send(&app, provider, text, context))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn assistant_stop(app: AppHandle) {
+    assistant::stop(&app);
+}
+
+#[tauri::command]
+fn assistant_reset(app: AppHandle) {
+    assistant::reset(&app);
 }
 
 /// Clone-aware reclaimable size of a node's subtree: bytes actually freed
@@ -1043,6 +1156,13 @@ pub fn run() {
             unique_size,
             cancel_unique_size,
             empty_trash,
+            list_staged,
+            stage_node,
+            unstage_path,
+            assistant_providers,
+            assistant_send,
+            assistant_stop,
+            assistant_reset,
             reveal_in_finder,
             open_in_terminal,
         ])

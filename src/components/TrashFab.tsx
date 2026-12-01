@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formatBytes } from "../format";
-
-export interface TrashItem {
-  id: number;
-  name: string;
-  size: number;
-}
+import type { StagedItem } from "../types";
 
 /** In-app trash: staged items awaiting permanent deletion. Sits above the
  *  search control; also the drop target for drag-to-trash. */
@@ -18,14 +13,14 @@ export function TrashFab({
   onRestore,
   onEmpty,
 }: {
-  items: TrashItem[];
+  items: StagedItem[];
   busy: boolean;
   canEmpty: boolean;
   /** Remote session: name the host in the confirmation. */
   remote?: string | null;
   /** A drag is in flight; `deletable` says whether a drop would stage. */
   dragging?: { deletable: boolean } | null;
-  onRestore: (id: number) => void;
+  onRestore: (path: string) => void;
   onEmpty: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -62,14 +57,21 @@ export function TrashFab({
           ) : (
             <ul className="sidebar-list trash-list">
               {items.map((i) => (
-                <li key={i.id} className="sidebar-row">
-                  <span className="dot" style={{ background: "#6b717c" }} />
-                  <span className="row-name">{i.name}</span>
+                <li
+                  key={i.path}
+                  className={"sidebar-row" + (i.reason ? " trash-row-reason" : "")}
+                  title={i.path}
+                >
+                  <span className="dot" style={{ background: i.reason ? "#a78bfa" : "#6b717c" }} />
+                  <span className="row-name">
+                    {i.name}
+                    {i.reason && <span className="trash-reason">{i.reason}</span>}
+                  </span>
                   <span className="row-size">{formatBytes(i.size)}</span>
                   <button
                     className="trash-restore"
                     title="Remove from Trash"
-                    onClick={() => onRestore(i.id)}
+                    onClick={() => onRestore(i.path)}
                   >
                     ✕
                   </button>

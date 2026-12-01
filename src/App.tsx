@@ -8,6 +8,7 @@ import {
   remoteScan,
   startScan,
 } from "./api";
+import { useAssistant } from "./assistant";
 import { Explorer } from "./components/Explorer";
 import { SettingsModal } from "./components/SettingsModal";
 import { VolumePicker } from "./components/VolumePicker";
@@ -76,6 +77,10 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const assistant = useAssistant(settings.assistantProvider, (p) =>
+    changeSettings({ assistantProvider: p }),
+  );
 
   // Cmd+, and the app menu's Settings… item open the settings.
   useEffect(() => {
@@ -216,6 +221,7 @@ export default function App() {
           remote={screen.host !== undefined}
           settings={settings}
           onSettingsChange={changeSettings}
+          assistant={assistant}
           onBackToDisks={() => setScreen({ kind: "picker" })}
         />
       )}
