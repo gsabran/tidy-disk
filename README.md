@@ -42,6 +42,14 @@ Every merge to `main` ships a signed, notarized release with the next patch
 number, which installed copies pick up as an update; see
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## App icon
+
+`src-tauri/icons/AppIcon.icon` is an Icon Composer document: macOS 26 and
+later show it as a Liquid Glass icon, compiled by the bundler with `actool`
+(Xcode 26+). Older macOS falls back to `icon.icns`. Both come from
+[`scripts/icon.mjs`](scripts/icon.mjs); edit the colors or rings there, then
+follow the steps at the top of that file to regenerate every size.
+
 ## Tests / bench
 
 ```sh

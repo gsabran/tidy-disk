@@ -107,6 +107,21 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
 
+      # The app icon is an Icon Composer document (src-tauri/icons/AppIcon.icon)
+      # that the bundler compiles with actool, which needs Xcode 26 or later.
+      # With an older Xcode the bundler only logs a line and ships the flat
+      # .icns, so pick the newest Xcode explicitly and fail loudly without one.
+      - name: Select Xcode 26 or later
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          major=$(basename "$xcode" .app | sed -E 's/^Xcode_([0-9]+).*/\1/')
+          if [ -z "$xcode" ] || [ "$major" -lt 26 ]; then
+            echo "::error::No Xcode 26+ on this runner (newest: ${xcode:-none}); the Liquid Glass icon needs it"
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode"
+          xcrun actool --version | grep -A1 short-bundle-version
+
       - name: Install dependencies
         run: |
           pnpm install --frozen-lockfile --allow-build=esbuild
