@@ -1,9 +1,10 @@
 name: Release
 
-# A merge to main runs everything a tag does except the publish, so the
-# universal build, signing and notarization are proven continuously rather
-# than first breaking on a release tag. Only tags and an explicit dispatch
-# ever publish.
+# Every merge to main publishes a release, taking the next patch number in
+# the series the committed version declares (0.1.0 -> 0.1.1 -> 0.1.2). Pushing
+# a v* tag releases exactly that version instead, which is how a minor or
+# major bump is cut. A dispatch with Publish unchecked builds, signs and
+# notarizes without releasing anything.
 on:
   push:
     branches: [main]
@@ -16,11 +17,11 @@ on:
         default: false
 
 concurrency:
-  # Post-merge dry runs are per-branch and superseded by the next merge.
-  # Anything that can publish shares one group, serializes, and is never
-  # cancelled part-way through a release.
-  group: release-${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref || 'publish' }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+  # One release at a time, never cancelled. Serializing is what makes the
+  # patch numbering correct: a queued run reads the tags after the run ahead
+  # of it has created its own, so two merges can't both pick the same patch.
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -34,30 +35,53 @@ jobs:
     # Releases are published here, so the built-in token is enough.
     permissions:
       contents: write
-    # `pnpm release` pushes the release commit and its tag in one atomic push,
-    # so both a branch and a tag event fire for the same commit. The tag run
-    # is the real release — skip the dry run that would rebuild it in
-    # parallel on a second macOS runner.
+    # `pnpm release 0.2.0` pushes the release commit and its tag in one atomic
+    # push, so both a branch and a tag event fire for the same commit. The tag
+    # run releases that exact version; skip the branch run, which would
+    # otherwise race it and publish a patch release of its own.
     if: ${{ github.ref_type == 'tag' || !startsWith(github.event.head_commit.message, 'Release v') }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+        with:
+          # `release.mjs next` reads the tags to work out the patch number.
+          fetch-depth: 0
 
-      - name: Check version and updater key
+      - name: Work out the version and check the updater key
         id: version
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "$REF_TYPE" = tag ]; then
+            # An explicit tag releases exactly that version, so the committed
+            # files have to agree with it.
             version=$(node scripts/release.mjs check "$REF_NAME")
             git fetch --force origin "refs/tags/$REF_NAME:refs/tags/$REF_NAME"
             notes=$(git tag -l --format='%(contents)' "$REF_NAME")
           else
-            version=$(node scripts/release.mjs check)
-            notes="Disk Usage Explorer $version"
+            # Automatic release: next patch in the committed series. The files
+            # are rewritten in place and never committed, so the version is
+            # baked into this build only.
+            version=$(node scripts/release.mjs next)
+            node scripts/release.mjs set "$version" > /dev/null
+            notes=$(printf '%s' "$SUBJECT" | head -1)
+            notes="${notes:-Disk Usage Explorer $version}"
           fi
+          echo "Releasing $version"
+
+          # Each run must land on a version nothing has claimed. Without this
+          # a repeat run creates a draft that `gh release edit <tag>` then
+          # resolves to the already-published release, stranding the draft and
+          # exiting 0 — silently publishing nothing.
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::release v$version already exists; bump the version in package.json or delete that release"
+            exit 1
+          fi
+
           pubkey=$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)
           if [[ "$pubkey" == REPLACE_ME* ]]; then
             echo "::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is still the placeholder (docs/RELEASING.md, step 3)"
@@ -235,7 +259,7 @@ jobs:
       # Upload to a draft first and publish last, so .../releases/latest only
       # moves once every asset (latest.json included) is in place.
       - name: Publish the GitHub Release
-        if: github.ref_type == 'tag' || inputs.publish
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
@@ -243,13 +267,24 @@ jobs:
           NOTES: ${{ steps.version.outputs.notes }}
         run: |
           # --target is ignored when the tag already exists (the tag-push
-          # case) and pins the tag to the commit just built when it doesn't
-          # (publishing from a manual dispatch).
+          # case) and creates the tag on the commit just built when it
+          # doesn't, which is every automatic release.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
             --target "$GITHUB_SHA" \
             --title "$APP_NAME $VERSION" --notes "$NOTES" \
             "$ASSETS_DIR"/*.dmg "$ASSETS_DIR"/*.app.tar.gz "$ASSETS_DIR"/*.app.tar.gz.sig "$ASSETS_DIR/latest.json"
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+          # A draft holds no tag, so `gh release edit "$TAG"` would look the
+          # tag up and silently edit some other release. Publish by id.
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+            --jq "[.[] | select(.draft and .tag_name == \"$TAG\")] | first | .id")
+          if [ -z "$id" ] || [ "$id" = null ]; then
+            echo "::error::could not find the draft release just created for $TAG"
+            exit 1
+          fi
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+            -F draft=false -f make_latest=true > /dev/null
+          echo "Published $TAG: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
       - name: Clean up signing material
         if: always()
