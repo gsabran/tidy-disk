@@ -7,6 +7,13 @@
   --accent: #5b8def;
   --danger: #e5484d;
   --border: #3a3d44;
+  /* Title bar geometry. The macOS traffic lights are positioned in
+     tauri.conf.json (trafficLightPosition; with tao, button center = y - 2)
+     so their center sits at --titlebar-h / 2, the same
+     line as the controls in every header: keep the two in sync. */
+  --titlebar-h: 52px;
+  --titlebar-inset: 92px; /* clears the traffic lights (zoom button ends at 78px) */
+  --titlebar-control-h: 28px;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
 }
 
@@ -484,13 +491,17 @@ button {
   font-size: 13px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
-  align-self: center;
+  white-space: nowrap;
   margin-left: 8px;
 }
 
-.topbar-cancel {
-  margin-left: 8px;
-  padding: 4px 14px;
+/* Scoped under .topbar so it wins over .cancel-btn's margin-top (defined
+   below), which would otherwise push the button off the title bar's center. */
+.topbar .topbar-cancel {
+  margin: 0 0 0 4px;
+  height: var(--titlebar-control-h);
+  padding: 0 14px;
+  border-radius: 6px;
   font-size: 13px;
 }
 
@@ -519,12 +530,16 @@ button {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 10px 12px 8px 84px; /* leave room for traffic lights */
-  min-height: 44px;
+  flex-shrink: 0;
+  height: var(--titlebar-h);
+  padding: 0 16px 0 var(--titlebar-inset);
 }
 
 .crumb {
-  padding: 4px 12px;
+  display: inline-flex;
+  align-items: center;
+  height: var(--titlebar-control-h);
+  padding: 0 12px;
   border-radius: 6px;
   background: var(--bg-raised);
   color: var(--text-dim);
@@ -552,11 +567,12 @@ button {
 
 .mode-toggle {
   margin-left: auto;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 34px;
-  height: 26px;
+  height: var(--titlebar-control-h);
   border-radius: 6px;
   background: var(--bg-raised);
   border: 1px solid var(--border);
@@ -1250,7 +1266,10 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 0 10px 60px;
+  flex-shrink: 0;
+  height: var(--titlebar-h);
+  /* .settings-screen already pads 28px on each side */
+  margin-left: calc(var(--titlebar-inset) - 28px);
 }
 
 .settings-header h2 {
@@ -1258,8 +1277,9 @@ button {
 }
 
 .settings-done {
-  padding: 6px 18px;
-  border-radius: 8px;
+  height: var(--titlebar-control-h);
+  padding: 0 18px;
+  border-radius: 6px;
   background: var(--accent);
   color: white;
   font-weight: 600;
