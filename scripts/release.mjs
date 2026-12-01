@@ -107,7 +107,7 @@ function bump(version, { notes, push }) {
 
   git("add", "package.json", "src-tauri/tauri.conf.json", "Cargo.toml", "Cargo.lock");
   git("commit", "-m", `Release ${tag}`);
-  git("tag", "-a", tag, "-m", notes ?? `Disk Usage Explorer ${version}`);
+  git("tag", "-a", tag, "-m", notes ?? `Tidy Disk ${version}`);
   console.log(`Committed and tagged ${tag}.`);
   if (!push) {
     console.log(`Push when ready: git push --atomic origin HEAD refs/tags/${tag}`);

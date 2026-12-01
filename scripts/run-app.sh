@@ -12,11 +12,11 @@ if [ ! -f src-tauri/resources/agent/disk-agent-x86_64-linux ]; then
 fi
 
 # Only the .app is needed to run; skip the DMG (slower, and its
-# bundle_dmg.sh step fails whenever a stale "Disk Usage Explorer" volume is
+# bundle_dmg.sh step fails whenever a stale "Tidy Disk" volume is
 # still mounted). Updater artifacts need the release signing key, which
 # local builds don't have, so they are switched off here. Releases are built
 # by .github/workflows/release.yml (see docs/RELEASING.md).
 pnpm tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 # Run the app binary directly (not `open`) so the process stays attached.
-exec "target/release/bundle/macos/Disk Usage Explorer.app/Contents/MacOS/disk-usage-explorer"
+exec "target/release/bundle/macos/Tidy Disk.app/Contents/MacOS/disk-usage-explorer"
