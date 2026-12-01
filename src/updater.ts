@@ -16,7 +16,7 @@ export async function checkForUpdates({ manual }: { manual: boolean }) {
     const update = await check();
     if (!update) {
       if (manual) {
-        await message("You're running the latest version of Disk Usage Explorer.", {
+        await message("You're running the latest version of Tidy Disk.", {
           title: "No Updates Available",
         });
       }
@@ -24,7 +24,7 @@ export async function checkForUpdates({ manual }: { manual: boolean }) {
     }
     const notes = update.body?.trim() ? `\n\n${update.body.trim()}` : "";
     const install = await ask(
-      `Disk Usage Explorer ${update.version} is available (you have ${update.currentVersion}).${notes}\n\nInstall it now? The app will restart.`,
+      `Tidy Disk ${update.version} is available (you have ${update.currentVersion}).${notes}\n\nInstall it now? The app will restart.`,
       { title: "Update Available", okLabel: "Install and Restart", cancelLabel: "Later" },
     );
     if (!install) return;

@@ -14,21 +14,21 @@
 <plist version="1.0">
 <dict>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Disk Usage Explorer measures your Desktop so it can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+	<string>Tidy Disk measures your Desktop so it can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
 
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Disk Usage Explorer measures your Documents folder so it can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+	<string>Tidy Disk measures your Documents folder so it can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
 
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Disk Usage Explorer measures your Downloads folder so it can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+	<string>Tidy Disk measures your Downloads folder so it can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
 
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Disk Usage Explorer scans external and removable disks you pick so it can show what is using space on them. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+	<string>Tidy Disk scans external and removable disks you pick so it can show what is using space on them. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
 
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>Disk Usage Explorer scans network volumes you pick so it can show what is using space on them. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+	<string>Tidy Disk scans network volumes you pick so it can show what is using space on them. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
 
 	<key>NSFileProviderDomainUsageDescription</key>
-	<string>Disk Usage Explorer measures files synced by cloud storage providers such as iCloud Drive so they can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
+	<string>Tidy Disk measures files synced by cloud storage providers such as iCloud Drive so they can show up in your disk usage map. Files are only read — nothing is removed unless you move it to the Trash yourself.</string>
 </dict>
 </plist>

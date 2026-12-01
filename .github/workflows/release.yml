@@ -27,8 +27,8 @@ permissions:
   contents: read
 
 env:
-  APP_NAME: Disk Usage Explorer
-  ASSET_PREFIX: Disk-Usage-Explorer
+  APP_NAME: Tidy Disk
+  ASSET_PREFIX: Tidy-Disk
 
 jobs:
   release:
@@ -69,7 +69,7 @@ jobs:
             version=$(node scripts/release.mjs next)
             node scripts/release.mjs set "$version" > /dev/null
             notes=$(printf '%s' "$SUBJECT" | head -1)
-            notes="${notes:-Disk Usage Explorer $version}"
+            notes="${notes:-Tidy Disk $version}"
           fi
           echo "Releasing $version"
 

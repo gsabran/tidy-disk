@@ -1,6 +1,6 @@
-# Releasing Disk Usage Explorer
+# Releasing Tidy Disk
 
-**Every merge to `main` ships a release.** [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on a macOS runner, builds a universal (Apple silicon + Intel) app, signs it with your Developer ID, notarizes and staples the app and the DMG, signs the updater bundle, and publishes everything as a [GitHub Release on this repository](https://github.com/gsabran/tidy-disk/releases). Installed copies check `https://github.com/gsabran/tidy-disk/releases/latest/download/latest.json` on launch (and from **Disk Usage Explorer → Check for Updates…**), so a merge becomes an update prompt for everyone running the app.
+**Every merge to `main` ships a release.** [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on a macOS runner, builds a universal (Apple silicon + Intel) app, signs it with your Developer ID, notarizes and staples the app and the DMG, signs the updater bundle, and publishes everything as a [GitHub Release on this repository](https://github.com/gsabran/tidy-disk/releases). Installed copies check `https://github.com/gsabran/tidy-disk/releases/latest/download/latest.json` on launch (and from **Tidy Disk → Check for Updates…**), so a merge becomes an update prompt for everyone running the app.
 
 There is nothing to type: the version is worked out for you. See [Versioning](#versioning) for how, and [Cutting a minor or major release](#cutting-a-minor-or-major-release) when you want more than a patch bump.
 
@@ -10,9 +10,9 @@ Each release publishes four assets:
 
 | Asset | Purpose |
 | --- | --- |
-| `Disk-Usage-Explorer_<version>_universal.dmg` | What people download and install |
-| `Disk-Usage-Explorer_<version>_universal.app.tar.gz` | The bundle the in-app updater downloads |
-| `Disk-Usage-Explorer_<version>_universal.app.tar.gz.sig` | Updater signature for that bundle |
+| `Tidy-Disk_<version>_universal.dmg` | What people download and install |
+| `Tidy-Disk_<version>_universal.app.tar.gz` | The bundle the in-app updater downloads |
+| `Tidy-Disk_<version>_universal.app.tar.gz.sig` | Updater signature for that bundle |
 | `latest.json` | Updater manifest pointing at the bundle and its signature |
 
 ## One-time setup
@@ -38,7 +38,7 @@ You need a paid Apple Developer Program membership.
 ### 2. App Store Connect API key (for notarization)
 
 1. Go to <https://appstoreconnect.apple.com/access/integrations/api> (**Users and Access → Integrations → App Store Connect API → Team Keys**). Request access first if the page asks.
-2. Click **+**, name it `Disk Usage Explorer notarization`, role **Developer**, and generate.
+2. Click **+**, name it `Tidy Disk notarization`, role **Developer**, and generate.
 3. Note the **Key ID** (`APPLE_API_KEY`) and the **Issuer ID** shown above the table (`APPLE_API_ISSUER`).
 4. Download `AuthKey_<KEYID>.p8`. Apple only lets you download it once. Its full text, including the `BEGIN/END PRIVATE KEY` lines, is `APPLE_API_PRIVATE_KEY`:
 
@@ -157,14 +157,14 @@ A run takes roughly 20–40 minutes, most of it compiling twice for the universa
 Download the DMG from <https://github.com/gsabran/tidy-disk/releases/latest> with a browser (so it gets quarantined like a user's download), open it, and drag the app to Applications. Then:
 
 ```sh
-APP="/Applications/Disk Usage Explorer.app"
+APP="/Applications/Tidy Disk.app"
 spctl -a -vv "$APP"                 # accepted, source=Notarized Developer ID
 xcrun stapler validate "$APP"       # The validate action worked!
 codesign --verify --deep --strict -vv "$APP"
 codesign -dv "$APP/Contents/Resources/resources/agent/disk-agent-aarch64-macos"   # flags=0x10000(runtime)
 lipo -archs "$APP/Contents/MacOS/disk-usage-explorer"                              # x86_64 arm64
 
-DMG=~/Downloads/Disk-Usage-Explorer_*_universal.dmg
+DMG=~/Downloads/Tidy-Disk_*_universal.dmg
 spctl -a -t open --context context:primary-signature -vv $DMG   # accepted, source=Notarized Developer ID
 xcrun stapler validate $DMG
 
@@ -173,7 +173,7 @@ curl -sL https://github.com/gsabran/tidy-disk/releases/latest/download/latest.js
 
 The release workflow runs the same `codesign`, `spctl` and `stapler` checks before publishing, so a failure there stops the release.
 
-**Update from an older version:** keep the previous release installed, cut the next one, then launch the old app. It should prompt "Disk Usage Explorer X is available", download, install, and relaunch on the new version (check **Disk Usage Explorer → About**). **Check for Updates…** in the app menu does the same on demand and says when you're already up to date.
+**Update from an older version:** keep the previous release installed, cut the next one, then launch the old app. It should prompt "Tidy Disk X is available", download, install, and relaunch on the new version (check **Tidy Disk → About**). **Check for Updates…** in the app menu does the same on demand and says when you're already up to date.
 
 ## Troubleshooting
 

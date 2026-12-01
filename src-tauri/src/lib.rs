@@ -1087,7 +1087,7 @@ pub fn run() {
                 .build(app)?;
             let updates_item =
                 MenuItemBuilder::with_id("check-updates", "Check for Updates…").build(app)?;
-            let app_menu = SubmenuBuilder::new(app, "Disk Usage Explorer")
+            let app_menu = SubmenuBuilder::new(app, "Tidy Disk")
                 .about(None)
                 .item(&updates_item)
                 .separator()

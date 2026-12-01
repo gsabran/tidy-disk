@@ -1,4 +1,4 @@
-# Disk Usage Explorer
+# Tidy Disk
 
 A fast, DaisyDisk-inspired disk usage analyzer for macOS, built with **Tauri 2**, **Rust**, and **React**.
 
