@@ -1,10 +1,10 @@
 # Releasing Disk Usage Explorer
 
-Pushing a `v*` tag runs [`.github/workflows/release.yml`](../.github/workflows/release.yml) on a macOS runner. It builds a universal (Apple silicon + Intel) app, signs it with your Developer ID, notarizes and staples the app and the DMG, signs the updater bundle, and publishes everything as a [GitHub Release on this repository](https://github.com/gsabran/tidy-disk/releases). Installed copies check `https://github.com/gsabran/tidy-disk/releases/latest/download/latest.json` on launch (and from **Disk Usage Explorer → Check for Updates…**).
+**Every merge to `main` ships a release.** [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on a macOS runner, builds a universal (Apple silicon + Intel) app, signs it with your Developer ID, notarizes and staples the app and the DMG, signs the updater bundle, and publishes everything as a [GitHub Release on this repository](https://github.com/gsabran/tidy-disk/releases). Installed copies check `https://github.com/gsabran/tidy-disk/releases/latest/download/latest.json` on launch (and from **Disk Usage Explorer → Check for Updates…**), so a merge becomes an update prompt for everyone running the app.
+
+There is nothing to type: the version is worked out for you. See [Versioning](#versioning) for how, and [Cutting a minor or major release](#cutting-a-minor-or-major-release) when you want more than a patch bump.
 
 The repository must stay **public**: the updater and the DMG download are both anonymous, and a private repository's release assets need a token.
-
-Every merge to `main` runs the same workflow without the publish step, so signing and notarization break in a pull request rather than halfway through a release.
 
 Each release publishes four assets:
 
@@ -110,23 +110,47 @@ job's built-in `GITHUB_TOKEN` with `contents: write` covers it.
 
 **Actions → Release → Run workflow** on `main` with **Publish** unchecked builds, signs, notarizes and verifies the current version without publishing anything. Download the `release-v<version>` artifact from the run to inspect the DMG.
 
-## Cutting a release
+## Versioning
 
-From an up-to-date, clean `main`:
+The committed version — `0.1.0` in `package.json`, `Cargo.toml`, `Cargo.lock` and `src-tauri/tauri.conf.json` — declares the **series**, `major.minor`. The patch number comes from the tags:
 
-```sh
-pnpm release 0.2.0 --notes "Short description users see in the update prompt"
+```
+pnpm release next   # the version the next merge will ship
+pnpm release check  # the committed version; fails if the four files disagree
 ```
 
-This sets the version in `package.json`, `Cargo.toml` (workspace), `Cargo.lock` and `src-tauri/tauri.conf.json`, commits `Release v0.2.0`, creates an annotated tag `v0.2.0` whose message becomes the release notes, and pushes the commit and the tag together. Add `--no-push` to stop before pushing. `pnpm release check` prints the current version and fails if the files disagree (CI runs it on every PR).
+`next` returns the committed version while no tag has claimed it, and otherwise one past the highest `v<major>.<minor>.*` tag:
 
-The version already in the files is `0.1.0`, so for the very first release you can tag it as is:
+| Committed | Existing tags | Next release |
+| --- | --- | --- |
+| `0.1.0` | none | `0.1.0` |
+| `0.1.0` | `v0.1.0` | `0.1.1` |
+| `0.1.0` | `v0.1.0`, `v0.1.1`, `v0.1.2` | `0.1.3` |
+| `0.2.0` | `v0.1.*` only | `0.2.0` |
+
+The workflow calls `next`, then `pnpm release set <version>` to write that version into the four files **without committing**. The version is baked into that build and the tag is created on the merge commit, so `main` is never rewritten by CI and the committed `0.1.0` stays as the series marker. Nothing pushes to `main` from a workflow.
+
+Releases are serialized (`concurrency: release`, never cancelled), which is what keeps the numbering correct: a queued run reads the tags only after the run ahead of it has created its own tag. GitHub keeps just one run pending per group, so merging several PRs in quick succession can skip intermediate patch numbers — the newest merge wins. Nothing breaks; the version simply jumps.
+
+## Cutting a minor or major release
+
+Bump the series in a normal pull request and merge it:
 
 ```sh
-git tag -a v0.1.0 -m "First release" && git push origin v0.1.0
+pnpm release 0.2.0 --notes "Short description users see in the update prompt" --no-push
 ```
 
-The workflow refuses to run if the tag doesn't match the version in the files. It takes roughly 20–40 minutes, most of it compiling twice for the universal binary and waiting on Apple's notary service. The release appears on this repository's Releases page only after every asset is uploaded.
+That writes the four files, commits `Release v0.2.0` and creates the annotated tag. Push the commit and the tag together and the tag run publishes exactly `0.2.0`:
+
+```sh
+git push --atomic origin HEAD refs/tags/v0.2.0
+```
+
+Dropping `--no-push` does that push for you. Either way the branch run is skipped for `Release v*` commits, so the tag run is the only one that publishes.
+
+If you would rather not tag by hand, just change the version in the four files to `0.2.0` on a branch and merge it — `next` finds no `v0.2.*` tag and ships `0.2.0`.
+
+A run takes roughly 20–40 minutes, most of it compiling twice for the universal binary and waiting on Apple's notary service. The release appears on this repository's Releases page only after every asset is uploaded.
 
 ## Verifying a release
 
@@ -156,5 +180,7 @@ The release workflow runs the same `codesign`, `spctl` and `stapler` checks befo
 - **Notarization rejected:** the log names the offending file. Fetch it with `xcrun notarytool log <submission-id> --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <ISSUER>`. Unsigned Mach-O files under `Contents/Resources` are the usual cause: the bundler doesn't sign `bundle.resources`, which is why the workflow signs the macOS remote agents itself.
 - **Updater says the signature is invalid:** the `pubkey` in `tauri.conf.json` doesn't match `TAURI_SIGNING_PRIVATE_KEY`.
 - **Publish step gets 403:** the `permissions: contents: write` block on the `release` job is what grants it, so check that first. Otherwise look for a tag ruleset or tag protection rule blocking the tag, or an organization policy capping workflow token permissions.
-- **Publish step says the release already exists:** re-running a tag's workflow finds the release from the first attempt. Delete it (`gh release delete v0.2.0`) and re-run, or tag a patch version.
+- **"release vX.Y.Z already exists":** the workflow refuses to reuse a version. Re-running a finished run hits this, since its tag is already claimed; merge again for a fresh patch number, or `gh release delete vX.Y.Z --cleanup-tag` if you really want to redo that exact version.
+- **A release is stuck as a draft:** older runs could strand one. The publish step now resolves the draft by id rather than by tag, so it either publishes or fails loudly; delete leftovers with `gh release delete <tag>`.
+- **The app says it is up to date after a release:** check `latest.json` actually advanced — `curl -sL https://github.com/gsabran/tidy-disk/releases/latest/download/latest.json | jq .version`. The updater only prompts when that version is higher than the installed one.
 - **Local builds:** `pnpm tauri build` needs the updater private key because `createUpdaterArtifacts` is on. Use `pnpm app`, or pass `--config '{"bundle":{"createUpdaterArtifacts":false}}'`.

@@ -1,9 +1,18 @@
 #!/usr/bin/env node
 // Keep the app version in sync across package.json, Cargo.toml (workspace),
-// Cargo.lock and src-tauri/tauri.conf.json, then commit, tag and push.
+// Cargo.lock and src-tauri/tauri.conf.json.
 //
 //   pnpm release 0.2.0 [--notes "What changed"] [--no-push]
 //   pnpm release check [v0.2.0]     # verify the files agree (and match a tag)
+//   pnpm release next               # print the version the next release gets
+//   pnpm release set 0.1.4          # write the files only, no commit or tag
+//
+// The committed files declare the series (major.minor); the patch number of
+// an automatic release comes from the tags. `next` returns the committed
+// version until a tag claims it, then keeps counting past the highest
+// v<major>.<minor>.* tag. The release workflow calls `next` then `set`, so a
+// merge to main releases the next patch, and bumping the files to 0.2.0
+// releases exactly 0.2.0.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -34,22 +43,53 @@ function readVersions() {
   return versions;
 }
 
-function check(tag) {
+function syncedVersion() {
   const versions = readVersions();
   const distinct = new Set(Object.values(versions));
   if (distinct.size !== 1 || distinct.has(undefined)) {
     for (const [where, v] of Object.entries(versions)) console.error(`  ${where}: ${v}`);
     fail("versions are out of sync");
   }
-  const [version] = distinct;
+  return [...distinct][0];
+}
+
+function check(tag) {
+  const version = syncedVersion();
   if (tag && tag !== `v${version}`) fail(`tag ${tag} does not match app version ${version}`);
   console.log(version);
+}
+
+// The version the next automatic release should carry: the committed
+// major.minor, with a patch one past the highest tag in that series. Falls
+// back to the committed patch while the series has no tags yet, and respects
+// a patch bumped by hand in the files.
+function nextVersion() {
+  const [major, minor, patch] = syncedVersion().split(".").map(Number);
+  const tagged = git("tag", "--list", `v${major}.${minor}.*`)
+    .split("\n")
+    .map((t) => t.match(/^v\d+\.\d+\.(\d+)$/)?.[1])
+    .filter((p) => p !== undefined)
+    .map(Number);
+  const next = tagged.length ? Math.max(patch, Math.max(...tagged) + 1) : patch;
+  return `${major}.${minor}.${next}`;
 }
 
 function replaceIn(rel, pattern, version) {
   const text = readFileSync(file(rel), "utf8");
   if (!pattern.test(text)) fail(`could not find the version in ${rel}`);
   writeFileSync(file(rel), text.replace(pattern, `$1${version}$3`));
+}
+
+// Write `version` into every file that carries it. Leaves the tree dirty:
+// the release workflow builds straight from this without committing.
+function writeVersion(version) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`"${version}" is not a plain X.Y.Z version`);
+  replaceIn("package.json", /("version":\s*")([^"]+)(")/, version);
+  replaceIn("src-tauri/tauri.conf.json", /("version":\s*")([^"]+)(")/, version);
+  replaceIn("Cargo.toml", CARGO_VERSION, version);
+  for (const name of WORKSPACE_CRATES) replaceIn("Cargo.lock", lockVersion(name), version);
+  const written = syncedVersion();
+  if (written !== version) fail(`wrote ${version} but the files now read ${written}`);
 }
 
 function bump(version, { notes, push }) {
@@ -63,11 +103,7 @@ function bump(version, { notes, push }) {
   const cmp = newer.map((n, i) => n - older[i]).find((d) => d !== 0) ?? 0;
   if (cmp <= 0) fail(`${version} is not newer than the current ${current}`);
 
-  replaceIn("package.json", /("version":\s*")([^"]+)(")/, version);
-  replaceIn("src-tauri/tauri.conf.json", /("version":\s*")([^"]+)(")/, version);
-  replaceIn("Cargo.toml", CARGO_VERSION, version);
-  for (const name of WORKSPACE_CRATES) replaceIn("Cargo.lock", lockVersion(name), version);
-  check();
+  writeVersion(version);
 
   git("add", "package.json", "src-tauri/tauri.conf.json", "Cargo.toml", "Cargo.lock");
   git("commit", "-m", `Release ${tag}`);
@@ -84,6 +120,12 @@ function bump(version, { notes, push }) {
 const args = process.argv.slice(2);
 if (args[0] === "check") {
   check(args[1]);
+} else if (args[0] === "next") {
+  console.log(nextVersion());
+} else if (args[0] === "set") {
+  if (!args[1]) fail("usage: pnpm release set <X.Y.Z>");
+  writeVersion(args[1]);
+  console.log(args[1]);
 } else if (args[0]) {
   const notesAt = args.indexOf("--notes");
   bump(args[0], {
@@ -91,5 +133,10 @@ if (args[0] === "check") {
     push: !args.includes("--no-push"),
   });
 } else {
-  fail("usage: pnpm release <X.Y.Z> [--notes <text>] [--no-push] | pnpm release check [vX.Y.Z]");
+  fail(
+    "usage: pnpm release <X.Y.Z> [--notes <text>] [--no-push]\n" +
+      "       pnpm release check [vX.Y.Z]\n" +
+      "       pnpm release next\n" +
+      "       pnpm release set <X.Y.Z>",
+  );
 }
