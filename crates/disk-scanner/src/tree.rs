@@ -234,6 +234,11 @@ impl FileTree {
         self.nodes[id as usize].is_dir
     }
 
+    /// Direct children of a node (unsorted).
+    pub fn children_of(&self, id: NodeId) -> &[NodeId] {
+        &self.nodes[id as usize].children
+    }
+
     /// Absolute path of a node, rebuilt by walking up to the root.
     pub fn path_of(&self, id: NodeId) -> PathBuf {
         path_of_nodes(&self.nodes, &self.root_path, id)

@@ -1,33 +1,63 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   aggregateItems,
   cancelScan,
   copyPath,
   emptyTrash,
   getSubtree,
+  listStaged,
+  onTrashChanged,
   onTreeUpdated,
   onWatchLost,
   openInTerminal,
   revealInFinder,
   searchView,
   setWatch,
+  stageNode,
+  unstagePath,
 } from "../api";
+import type { AssistantChat } from "../assistant";
 import { formatBytes, formatCount } from "../format";
 import { Sunburst } from "../sunburst/Sunburst";
 import type { Settings } from "../settings";
 import type {
+  AssistantContext,
+  ContextItem,
   Crumb,
   ScanDone,
   ScanProgress,
   SearchAggregate,
   SearchMatch,
+  StagedItem,
   SubtreeNode,
   SubtreeResponse,
 } from "../types";
+import { AssistantFab, AssistantPanel } from "./AssistantPanel";
 import { ContextMenu, MenuState } from "./ContextMenu";
 import { SearchFab } from "./SearchFab";
 import { Sidebar } from "./Sidebar";
-import { TrashFab, TrashItem } from "./TrashFab";
+import { TrashFab } from "./TrashFab";
+
+const joinPath = (base: string, name: string) =>
+  base.endsWith("/") ? base + name : `${base}/${name}`;
+
+function contextItem(node: SubtreeNode, parentPath: string): ContextItem {
+  return node.aggregated
+    ? { path: parentPath, size: node.size, isDir: false, aggregatedCount: node.childCount }
+    : { path: joinPath(parentPath, node.name), size: node.size, isDir: node.isDir };
+}
+
+/** The item with `id` in the rendered view (depth-first), as context. */
+function findInView(node: SubtreeNode, path: string, id: number, aggregated: boolean): ContextItem | null {
+  for (const c of node.children) {
+    if (c.id === id && c.aggregated === aggregated) return contextItem(c, path);
+    if (!c.aggregated && c.children.length > 0) {
+      const hit = findInView(c, joinPath(path, c.name), id, aggregated);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
 
 interface Tooltip {
   name: string;
@@ -53,6 +83,7 @@ export function Explorer({
   remote = false,
   settings,
   onSettingsChange,
+  assistant,
   onBackToDisks,
 }: {
   scan: ScanDone | null;
@@ -63,6 +94,8 @@ export function Explorer({
   remote?: boolean;
   settings: Settings;
   onSettingsChange: (patch: Partial<Settings>) => void;
+  /** Local AI agent chat (local scans only: its tools act on this Mac). */
+  assistant: AssistantChat;
   onBackToDisks: () => void;
 }) {
   const scanning = scan === null;
@@ -73,7 +106,12 @@ export function Explorer({
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const [trashed, setTrashed] = useState<Map<number, TrashItem>>(new Map());
+  /** The in-app Trash, owned by the backend (the assistant stages too). */
+  const [staged, setStaged] = useState<StagedItem[]>([]);
+  const trashedIds = useMemo(
+    () => new Set(staged.flatMap((i) => (i.nodeId == null ? [] : [i.nodeId]))),
+    [staged],
+  );
   const [trashBusy, setTrashBusy] = useState(false);
   const shrinkClones = settings.cloneDisplay === "shrink";
   const [aggregate, setAggregate] = useState<{
@@ -92,6 +130,12 @@ export function Explorer({
   const [focus, setFocus] = useState<{ id: number; aggregated: boolean } | null>(null);
   const [drag, setDrag] = useState<{ node: SubtreeNode; x: number; y: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  /** Last item hovered or right-clicked in the current view (chat context). */
+  const lastFocused = useRef<{ id: number; aggregated: boolean } | null>(null);
+  /** Hovers only count once the pointer rests (not when merely crossing). */
+  const focusDwell = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showChat = chatOpen && !remote;
   const currentId = useRef(0);
   /** Views left by going up — consumed by Cmd+Down to descend again. */
   const downStack = useRef<number[]>([]);
@@ -103,8 +147,10 @@ export function Explorer({
   scanningRef.current = scanning;
   const searchRef = useRef(searchQuery);
   searchRef.current = searchQuery;
-  const trashedRef = useRef(trashed);
-  trashedRef.current = trashed;
+  const trashedIdsRef = useRef(trashedIds);
+  trashedIdsRef.current = trashedIds;
+  const stagedRef = useRef(staged);
+  stagedRef.current = staged;
   const dragRef = useRef(drag);
   dragRef.current = drag;
   const dragPending = useRef<{ node: SubtreeNode; x: number; y: number } | null>(null);
@@ -147,6 +193,7 @@ export function Explorer({
         }
       }
       currentId.current = nodeId;
+      lastFocused.current = null;
       // Capacity (free-space circle) only applies at the scan root view.
       getSubtree(nodeId, shrinkRef.current, nodeId === 0 ? capacityRef.current : undefined)
         .then((r) => {
@@ -168,6 +215,14 @@ export function Explorer({
   );
 
   useEffect(() => navigate(0), [navigate]);
+
+  useEffect(() => {
+    listStaged().then(setStaged).catch(() => {});
+    const sub = onTrashChanged(setStaged);
+    return () => {
+      sub.then((un) => un());
+    };
+  }, []);
 
   // While scanning, poll the current view (and search) for live updates.
   useEffect(() => {
@@ -245,6 +300,10 @@ export function Explorer({
 
   const handleHover = useCallback(
     (node: SubtreeNode | null, x: number, y: number) => {
+      if (focusDwell.current) clearTimeout(focusDwell.current);
+      focusDwell.current = node
+        ? setTimeout(() => (lastFocused.current = { id: node.id, aggregated: node.aggregated }), 500)
+        : null;
       if (node) {
         const aggHit =
           node.aggregated && searchResults ? searchResults.aggregates.get(node.id) : undefined;
@@ -253,7 +312,7 @@ export function Explorer({
           size: node.size,
           cloneOf: node.cloneOf,
           cloneCount: node.cloneCount,
-          trashed: trashedRef.current.has(node.id),
+          trashed: trashedIdsRef.current.has(node.id),
           x,
           y,
         });
@@ -338,6 +397,7 @@ export function Explorer({
   );
 
   const handleContextMenu = useCallback((node: SubtreeNode, x: number, y: number) => {
+    lastFocused.current = { id: node.id, aggregated: node.aggregated };
     setMenu({ node, x, y });
   }, []);
 
@@ -370,15 +430,9 @@ export function Explorer({
       if (wrap && isDeletable(active.node)) {
         const r = wrap.getBoundingClientRect();
         if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
-          setTrashed((cur) => {
-            const next = new Map(cur);
-            next.set(active.node.id, {
-              id: active.node.id,
-              name: active.node.name,
-              size: active.node.size,
-            });
-            return next;
-          });
+          stageNode(active.node.id, active.node.name, active.node.size).catch((err) =>
+            setError(String(err)),
+          );
         }
       }
       // Let the synthetic click after mouseup see the flag, then reset.
@@ -395,29 +449,19 @@ export function Explorer({
   /** Toggle an item in the in-app Trash (staging only; nothing is deleted
    *  until the Trash is emptied). */
   const toggleTrash = useCallback((node: SubtreeNode) => {
-    setTrashed((cur) => {
-      const next = new Map(cur);
-      if (next.has(node.id)) {
-        next.delete(node.id);
-      } else {
-        next.set(node.id, { id: node.id, name: node.name, size: node.size });
-      }
-      return next;
-    });
+    const existing = stagedRef.current.find((i) => i.nodeId === node.id);
+    const op = existing
+      ? unstagePath(existing.path)
+      : stageNode(node.id, node.name, node.size);
+    op.catch((e) => setError(String(e)));
   }, []);
 
   const handleEmptyTrash = useCallback(() => {
-    const ids = [...trashed.keys()];
-    if (ids.length === 0) return;
+    if (staged.length === 0) return;
     setTrashBusy(true);
-    emptyTrash(ids)
+    emptyTrash()
       .then((r) => {
-        setTrashed((cur) => {
-          const next = new Map(cur);
-          // Keep only items that failed to delete.
-          for (const id of ids) next.delete(id);
-          return next;
-        });
+        const ids = r.deletedIds;
         if (r.failed.length > 0) {
           setError(`${r.failed.length} items could not be deleted: ${r.failed[0]}`);
         }
@@ -433,7 +477,26 @@ export function Explorer({
       })
       .catch((e) => setError(String(e)))
       .finally(() => setTrashBusy(false));
-  }, [trashed, navigate, view]);
+  }, [staged, navigate, view]);
+
+  /** What the user sees, for the assistant (read at send time). */
+  const getAssistantContext = (): AssistantContext | null => {
+    if (!view) return null;
+    const f = lastFocused.current;
+    return {
+      viewPath: view.path,
+      viewSize: view.node.size,
+      visible: [...view.node.children]
+        .sort((a, b) => b.size - a.size)
+        .map((c) => contextItem(c, view.path)),
+      search:
+        searchResults && searchQuery.trim() !== ""
+          ? { query: searchQuery.trim(), total: searchResults.total }
+          : null,
+      focused: f ? findInView(view.node, view.path, f.id, f.aggregated) : null,
+      scanning,
+    };
+  };
 
   if (!view) {
     return (
@@ -486,7 +549,21 @@ export function Explorer({
             onSettingsChange({ chartMode: settings.chartMode === "circle" ? "line" : "circle" })
           }
         >
-          {settings.chartMode === "circle" ? "☰" : "◔"}
+          {settings.chartMode === "circle" ? (
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+              <path
+                d="M2.5 4h11M2.5 8h11M2.5 12h11"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+              <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <path d="M8 8V2.4A5.6 5.6 0 0 1 13.6 8Z" fill="currentColor" />
+            </svg>
+          )}
         </button>
         {scanning && (
           <>
@@ -546,7 +623,7 @@ export function Explorer({
             litIds={searchResults ? searchResults.lit : null}
             aggHits={searchResults ? searchResults.aggregates : null}
             focus={focus}
-            trashedIds={trashed.size > 0 ? new Set(trashed.keys()) : null}
+            trashedIds={trashedIds.size > 0 ? trashedIds : null}
             hoveredId={hoveredId}
             onHover={handleHover}
             onActivate={handleActivate}
@@ -578,26 +655,34 @@ export function Explorer({
           )}
         </div>
 
-        <Sidebar
-          root={view.node}
-          rootName={isRoot ? volumeName : view.node.name}
-          freeBytes={isRoot ? scan?.freeBytes ?? null : null}
-          capacityBytes={isRoot ? effectiveCapacity : undefined}
-          hoveredId={hoveredId}
-          aggregate={aggregate}
-          theme={settings.theme}
-          trashedIds={trashed.size > 0 ? new Set(trashed.keys()) : null}
-          search={
-            searchResults
-              ? { query: searchQuery, total: searchResults.total, matches: searchResults.matches }
-              : null
-          }
-          onCloseAggregate={() => setAggregate(null)}
-          onHover={(n) => setHoveredId(n ? n.id : null)}
-          onFocus={handleFocus}
-          onDragStart={handleDragStart}
-          onActivate={handleActivate}
-        />
+        {showChat ? (
+          <AssistantPanel
+            chat={assistant}
+            getContext={getAssistantContext}
+            onClose={() => setChatOpen(false)}
+          />
+        ) : (
+          <Sidebar
+            root={view.node}
+            rootName={isRoot ? volumeName : view.node.name}
+            freeBytes={isRoot ? scan?.freeBytes ?? null : null}
+            capacityBytes={isRoot ? effectiveCapacity : undefined}
+            hoveredId={hoveredId}
+            aggregate={aggregate}
+            theme={settings.theme}
+            trashedIds={trashedIds.size > 0 ? trashedIds : null}
+            search={
+              searchResults
+                ? { query: searchQuery, total: searchResults.total, matches: searchResults.matches }
+                : null
+            }
+            onCloseAggregate={() => setAggregate(null)}
+            onHover={(n) => setHoveredId(n ? n.id : null)}
+            onFocus={handleFocus}
+            onDragStart={handleDragStart}
+            onActivate={handleActivate}
+          />
+        )}
       </div>
 
       <footer className="statusbar">
@@ -624,26 +709,21 @@ export function Explorer({
         </div>
       )}
       <TrashFab
-        items={[...trashed.values()]}
+        items={staged}
         busy={trashBusy}
         canEmpty={!scanning}
         remote={remote ? volumeName : null}
         dragging={drag ? { deletable: drag.node.id > 0 && !drag.node.aggregated } : null}
-        onRestore={(id) =>
-          setTrashed((cur) => {
-            const next = new Map(cur);
-            next.delete(id);
-            return next;
-          })
-        }
+        onRestore={(path) => void unstagePath(path).catch((e) => setError(String(e)))}
         onEmpty={handleEmptyTrash}
       />
       <SearchFab query={searchQuery} onQuery={setSearchQuery} />
+      {!remote && !showChat && <AssistantFab chat={assistant} onOpen={() => setChatOpen(true)} />}
 
       {menu && (
         <ContextMenu
           menu={menu}
-          inTrash={trashed.has(menu.node.id)}
+          inTrash={trashedIds.has(menu.node.id)}
           localActions={!remote}
           onClose={() => setMenu(null)}
           onExpand={handleActivate}

@@ -1,9 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AssistantContext,
+  AssistantEvent,
+  AssistantProvider,
+  ProviderInfo,
   ScanDone,
   ScanProgress,
   SearchResponse,
+  StagedItem,
   SubtreeNode,
   SubtreeResponse,
   Volume,
@@ -110,11 +115,40 @@ export const copyPath = (nodeId: number) =>
 export interface EmptyTrashResult {
   deleted: number;
   failed: string[];
+  /** Tree nodes that were removed. */
+  deletedIds: number[];
 }
 
-/** Permanently delete the staged items (parallel, in Rust). */
-export const emptyTrash = (nodeIds: number[]) =>
-  invoke<EmptyTrashResult>("empty_trash", { nodeIds });
+/** Permanently delete everything staged in the Trash (parallel, in Rust). */
+export const emptyTrash = () => invoke<EmptyTrashResult>("empty_trash");
+
+export const listStaged = () => invoke<StagedItem[]>("list_staged");
+
+export const stageNode = (nodeId: number, name: string, size: number) =>
+  invoke<void>("stage_node", { nodeId, name, size });
+
+export const unstagePath = (path: string) => invoke<void>("unstage_path", { path });
+
+/** The Trash changed (staged by the UI or by the assistant). */
+export const onTrashChanged = (cb: (items: StagedItem[]) => void) =>
+  listen<StagedItem[]>("trash:changed", (e) => cb(e.payload));
+
+export const assistantProviders = () => invoke<ProviderInfo[]>("assistant_providers");
+
+/** Send a chat message along with what the UI shows; resolves with the
+ *  conversation's session id. */
+export const assistantSend = (
+  provider: AssistantProvider,
+  text: string,
+  context: AssistantContext | null,
+) => invoke<number>("assistant_send", { provider, text, context });
+
+export const assistantStop = () => invoke<void>("assistant_stop");
+
+export const assistantReset = () => invoke<void>("assistant_reset");
+
+export const onAssistantEvent = (cb: (e: AssistantEvent) => void) =>
+  listen<AssistantEvent>("assistant:event", (e) => cb(e.payload));
 
 /** Clone-aware bytes actually freed if this node were deleted. */
 export const uniqueSize = (nodeId: number) =>

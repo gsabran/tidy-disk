@@ -76,3 +76,51 @@ export interface SubtreeResponse {
   path: string;
   ancestors: Crumb[];
 }
+
+/** An item staged in the in-app Trash (deleted when the Trash is emptied). */
+export interface StagedItem {
+  path: string;
+  name: string;
+  size: number;
+  /** Node in the open scan, when the item is part of it. */
+  nodeId: number | null;
+  /** Why the assistant staged it (null when staged by hand). */
+  reason: string | null;
+}
+
+export type AssistantProvider = "claude" | "codex";
+
+export interface ContextItem {
+  /** Full path (for folded entries: the folder they live in). */
+  path: string;
+  size: number;
+  isDir: boolean;
+  /** Folded "smaller items" entry: how many items it stands for. */
+  aggregatedCount?: number;
+}
+
+/** What the user sees when sending a chat message; the backend adds the
+ *  open scan and the Trash. */
+export interface AssistantContext {
+  viewPath: string;
+  viewSize: number;
+  visible: ContextItem[];
+  search: { query: string; total: number } | null;
+  focused: ContextItem | null;
+  scanning: boolean;
+}
+
+export interface ProviderInfo {
+  id: AssistantProvider;
+  label: string;
+  /** Resolved binary, or null when not installed. */
+  path: string | null;
+}
+
+/** Streamed from the local agent; `session` identifies the conversation. */
+export type AssistantEvent = { session: number } & (
+  | { kind: "text"; text: string }
+  | { kind: "tool"; name: string; detail: string }
+  | { kind: "error"; message: string }
+  | { kind: "idle" }
+);
