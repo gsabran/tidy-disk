@@ -30,7 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "icon": ["icons/AppIcon.icon", "icons/icon.icns", "icons/icon.png"],
     "resources": ["resources/agent"],
     "createUpdaterArtifacts": true,
     "macOS": {
