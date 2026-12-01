@@ -309,6 +309,32 @@ button {
   color: var(--danger);
 }
 
+.host-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.host-suggestions-label {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.host-suggestion {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.host-suggestion:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .host-form-hint {
   font-size: 11.5px;
   color: var(--text-dim);

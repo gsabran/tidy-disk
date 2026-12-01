@@ -36,6 +36,17 @@ export const hasHostPassword = (host: string) =>
 /** Default directory for the key picker (~/.ssh). */
 export const sshDir = () => invoke<string>("ssh_dir");
 
+export interface SshConfigHost {
+  alias: string;
+  hostName?: string;
+  user?: string;
+  port?: string;
+  identityFile?: string;
+}
+
+/** Concrete host aliases from ~/.ssh/config, for add-host suggestions. */
+export const sshConfigHosts = () => invoke<SshConfigHost[]>("ssh_config_hosts");
+
 export const remoteDisconnect = () => invoke<void>("remote_disconnect");
 
 /** Filesystems of a saved SSH host, shaped like local volumes. */
